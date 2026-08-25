@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import re
 
-import model as M
-from extract import nid
+from . import model as M
+from .extract import nid
 
 # `\s` matches newlines, so `^\s*` happily starts on the blank line above the route
 # and every such node reported a line number one too low. `[ \t]` keeps it on-line.

@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import re
 
-import model as M
-from extract import nid
+from . import model as M
+from .extract import nid
 
 TABLE_BASES = {"Table", "LongIdTable", "UuidTable", "IntIdTable", "UUIDTable",
                "ULongIdTable", "UIntIdTable", "CompositeIdTable", "IdTable"}

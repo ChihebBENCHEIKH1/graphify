@@ -7,6 +7,7 @@ workflow is: build once, then ask -- never paste a source tree into a prompt.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -15,33 +16,41 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-import model as M
-from extract import nid
-from freshness import Manifest, ParseCache
-from model import Graph, Node
+from . import model as M
+from .extract import nid
+from .freshness import Manifest, ParseCache
+from .model import Graph, Node
 
 HERE = Path(__file__).resolve().parent
-OUT = HERE / "out"
+# The repo root when running from a checkout (src/graphify/ -> ..); meaningless when
+# pip-installed, which is why nothing below depends on it existing.
+CHECKOUT = HERE.parent.parent
 
-# The verified conventions this workspace already paid to learn. Committed, unlike
-# `out/`, so a fresh clone starts with them instead of an empty store -- 560 of the
-# 565 claims came from discovery runs that cannot be reproduced from source. Safe to
-# commit because `build` re-verifies every claim against the tree, so one that stops
-# holding goes stale loudly rather than being trusted forever.
-KB = HERE / "kb" / "claims.json"
-
-# Optional seed for NEW claims (`build --reseed`): a directory of discovery-workflow
-# transcripts. Only ever present on the machine that ran them; every other clone gets
-# the same knowledge from the committed store above, so this stays empty by default.
+# Optional seed for NEW claims (`build --reseed`): a directory of transcripts from
+# prior investigations. Absent on almost every machine, so this stays empty by default.
 TRANSCRIPTS = os.environ.get("GRAPHIFY_TRANSCRIPTS", "")
+
+_REPO_MARKERS = ("settings.gradle.kts", "settings.gradle", "package.json",
+                 "pyproject.toml", "Chart.yaml")
+
+
+def _count_repos(d: Path) -> int:
+    try:
+        return sum(1 for c in d.iterdir()
+                   if c.is_dir() and not c.name.startswith(".")
+                   and any((c / m).exists() for m in _REPO_MARKERS))
+    except OSError:
+        return 0
 
 
 def _find_workspace_root() -> Path:
-    """The directory holding the repos -- not necessarily graphify's parent.
+    """The directory holding the repos.
 
-    graphify runs both as a sibling of the repos and from inside one of them
-    (`controlresell-ai/graphify/`), so the root is discovered rather than assumed.
-    Walking up and counting repo-looking children covers both with no config.
+    Two very different situations have to work. From a checkout, graphify sits beside
+    the repos or inside one of them, so walking up from this file finds the workspace.
+    Installed with pip, this file is in site-packages and walking up from it finds
+    nothing at all -- there the workspace is wherever the user is standing, so the
+    current directory is tried first.
 
     Getting this wrong is quiet -- a wrong root yields an empty graph, not an error --
     which is why `build` prints the root it chose and `GRAPHIFY_ROOT` can override it.
@@ -49,45 +58,76 @@ def _find_workspace_root() -> Path:
     env = os.environ.get("GRAPHIFY_ROOT")
     if env:
         return Path(env).expanduser().resolve()
-    markers = ("settings.gradle.kts", "settings.gradle", "package.json",
-               "pyproject.toml", "Chart.yaml")
-    for cand in list(HERE.parents)[:4]:
-        repos = 0
-        try:
-            for child in cand.iterdir():
-                if (child.is_dir() and not child.name.startswith(".")
-                        and any((child / m).exists() for m in markers)):
-                    repos += 1
-        except OSError:
-            continue
-        if repos >= 2:
+    cwd = Path.cwd().resolve()
+    for cand in (cwd, *list(cwd.parents)[:4], *list(HERE.parents)[:4]):
+        if _count_repos(cand) >= 2:
             return cand
-    return HERE.parent
+    return cwd
 
 
 DEFAULT_ROOT = _find_workspace_root()
 
 
+def _state_dir(root: Path) -> Path:
+    """Where derived data for THIS workspace goes.
+
+    It used to sit next to the source, which was only ever right because there was one
+    workspace. A pip install has a single copy of the source shared by every project on
+    the machine, so two of them would overwrite each other's graph and each would then
+    answer questions about the other's code -- silently, since a graph never looks wrong.
+    Keying on the root's path makes that impossible.
+    """
+    env = os.environ.get("GRAPHIFY_CACHE")
+    if env:
+        return Path(env).expanduser().resolve()
+    if (CHECKOUT / "src" / "graphify").is_dir():
+        # A checkout keeps its own out/ so the repo stays self-contained.
+        return CHECKOUT / "out"
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "graphify"
+    return base / f"{root.name}-{hashlib.sha1(str(root).encode()).hexdigest()[:8]}"
+
+
+def _kb_path(root: Path) -> Path:
+    """Where the curated knowledge store lives.
+
+    Deliberately NOT under `_state_dir`: that holds derived data safe to delete, and
+    these claims are the one artifact that cannot be rebuilt from source. A checkout
+    keeps its store in the repo so it can be committed and shared; anything else gets a
+    per-workspace file next to the cache.
+    """
+    env = os.environ.get("GRAPHIFY_KB")
+    if env:
+        return Path(env).expanduser().resolve()
+    local = CHECKOUT / "kb" / "claims.json"
+    if local.exists():
+        return local
+    return _state_dir(root) / "knowledge.json"
+
+
+OUT = _state_dir(DEFAULT_ROOT)
+KB = _kb_path(DEFAULT_ROOT)
+
+
 # --------------------------------------------------------------------- build
 def cmd_build(args) -> int:
-    from extract import Extractor
-    from freshness import scan as fresh_scan
-    from messaging import link_messaging
-    from httproutes import link_http
-    from workflows import link_workflows
-    from datalayer import link_data_layer
-    from tests import link_tests
-    from statuses import link_statuses
-    from knowledge import Knowledge, Checker
-    from seed import harvest, derive
-    from failures import build_index
-    from docverify import build_file_index, check_docs
-    from emit import markdown
+    from .extract import Extractor
+    from .freshness import scan as fresh_scan
+    from .messaging import link_messaging
+    from .httproutes import link_http
+    from .workflows import link_workflows
+    from .datalayer import link_data_layer
+    from .tests import link_tests
+    from .statuses import link_statuses
+    from .knowledge import Knowledge, Checker
+    from .seed import harvest, derive
+    from .failures import build_index
+    from .docverify import build_file_index, check_docs
+    from .emit import markdown
 
     root = Path(args.root).resolve()
     t0 = time.time()
-    OUT.mkdir(exist_ok=True)
-    KB.parent.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    KB.parent.mkdir(parents=True, exist_ok=True)
     cache = ParseCache(OUT / "parse_cache.pkl")
     if not args.no_cache:
         cache.load()
@@ -984,7 +1024,7 @@ def cmd_know(args) -> int:
     The point is to stop re-deriving. Every claim here cost a real investigation
     once; each carries its file:line and a check that re-runs on every build.
     """
-    from knowledge import Knowledge
+    from .knowledge import Knowledge
     kb = Knowledge(KB).load()
     if not kb.claims:
         print("knowledge store is empty — run `graphify build --reseed`", file=sys.stderr)
@@ -1083,7 +1123,7 @@ def cmd_brief(args) -> int:
         seen_topics.add(n.repo)
         emit("")
 
-    from knowledge import Knowledge
+    from .knowledge import Knowledge
     kb = Knowledge(KB).load()
     claims = []
     for sym in args.symbols:
@@ -1114,7 +1154,7 @@ def cmd_brief(args) -> int:
 
 def cmd_trace(args) -> int:
     """Given a message a user or Sentry reported, find the code that emits it."""
-    from failures import search
+    from .failures import search
     p = OUT / "messages.json"
     if not p.exists():
         print("no message index — run `graphify build`", file=sys.stderr)

@@ -11,8 +11,8 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import model as M
-from extract import nid
+from . import model as M
+from .extract import nid
 
 # The five typed broker facades. Every AMQP publish in the workspace goes
 # through a `send<Name>` method on one of them.

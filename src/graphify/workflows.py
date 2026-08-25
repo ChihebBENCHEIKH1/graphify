@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import re
 
-import model as M
-from extract import nid
+from . import model as M
+from .extract import nid
 
 _SEALED_STEP = re.compile(r"^[A-Za-z]+WorkflowStep$")
 _WHEN_ENTRY = re.compile(r"\bis\s+([A-Za-z]+WorkflowStep)\.([A-Za-z0-9_]+)\s*->")

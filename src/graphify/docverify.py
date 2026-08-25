@@ -367,7 +367,7 @@ def _resolve_path(root: Path, repo: str, path: str,
 
 def build_file_index(root: Path) -> dict[str, set[str]]:
     """basename -> set of workspace-relative paths, for suffix resolution."""
-    from workspace import walk_files, KOTLIN_EXT, TS_EXT, PY_EXT
+    from .workspace import walk_files, KOTLIN_EXT, TS_EXT, PY_EXT
     idx: dict[str, set[str]] = {}
     # Resources count: the docs reference .properties, .css and .ftl files, and an
     # unindexed extension reads as a missing file.

@@ -8,9 +8,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-import docverify  # noqa: E402
+from graphify import docverify  # noqa: E402
 
 
 def cardinality(line: str):
@@ -74,8 +74,8 @@ def test_find_must_not_hide_matches_behind_an_exact_hit():
     unrelated type also gutted `find`, which then reported "0 matches" for names
     occurring nine times.
     """
-    import cli
-    from model import Graph, Node
+    from graphify import cli
+    from graphify.model import Graph, Node
 
     g = Graph()
     for i, name in enumerate(["Republish", "RepublishItemWorkflow",

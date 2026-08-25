@@ -12,7 +12,7 @@ import json
 import pickle
 from pathlib import Path
 
-from workspace import KOTLIN_EXT, PY_EXT, TS_EXT, walk_files
+from .workspace import KOTLIN_EXT, PY_EXT, TS_EXT, walk_files
 
 def _stamp(p: Path) -> tuple[int, int]:
     st = p.stat()

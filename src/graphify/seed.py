@@ -16,7 +16,7 @@ import json
 import re
 from pathlib import Path
 
-from knowledge import Claim, Knowledge
+from .knowledge import Claim, Knowledge
 
 _FILE_LINE = re.compile(r"([A-Za-z0-9_./-]+\.(?:kt|kts|py|ts|tsx|toml|yaml|yml|json|md))(?::(\d+))?")
 

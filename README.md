@@ -16,35 +16,35 @@ variant". Those facts exist only in the *relationships between* repos, which is 
 builds.
 
 ```bash
-./graphify explain SendInvoiceWorkflowImpl   # ← start here: the full briefing
-./graphify build                             # ~2s warm, writes graph.json + ../ARCHITECTURE_GRAPH.md
-./graphify key orders.events.completed       # publishers, subscribers, payload types
-./graphify contract CreateOrderPayload       # fields + every consumer, across repos
-./graphify callers SendEmailUseCase --depth 2  # inbound call / injection hierarchy
-./graphify impact JobPayload                 # blast radius of a sealed union, grouped by repo
-./graphify deps my-service-worker            # pins in, pins out
-./graphify routes my-service-api             # reconstructed HTTP route table
-./graphify workflow Checkout                 # derived state machine of a workflow
-./graphify table Orders                      # columns + DTO mapping + schema drift
-./graphify find Account                      # locate an ambiguous name across repos
-./graphify trace "Skipping retry for order"  # a reported message -> the emitting line
-./graphify status OrderStatus                # where a domain status is written
-./graphify docs --drift-only                 # doc claims that no longer hold
-./graphify know di-conventions               # what has already been verified, with evidence
-./graphify doctor                            # self-check invariants + report drift
-./graphify stats                             # graph composition
+graphify explain SendInvoiceWorkflowImpl   # ← start here: the full briefing
+graphify build                             # ~2s warm, writes graph.json + ../ARCHITECTURE_GRAPH.md
+graphify key orders.events.completed       # publishers, subscribers, payload types
+graphify contract CreateOrderPayload       # fields + every consumer, across repos
+graphify callers SendEmailUseCase --depth 2  # inbound call / injection hierarchy
+graphify impact JobPayload                 # blast radius of a sealed union, grouped by repo
+graphify deps my-service-worker            # pins in, pins out
+graphify routes my-service-api             # reconstructed HTTP route table
+graphify workflow Checkout                 # derived state machine of a workflow
+graphify table Orders                      # columns + DTO mapping + schema drift
+graphify find Account                      # locate an ambiguous name across repos
+graphify trace "Skipping retry for order"  # a reported message -> the emitting line
+graphify status OrderStatus                # where a domain status is written
+graphify docs --drift-only                 # doc claims that no longer hold
+graphify know di-conventions               # what has already been verified, with evidence
+graphify doctor                            # self-check invariants + report drift
+graphify stats                             # graph composition
 ```
 
 Add `--json` before any subcommand for machine-readable output:
-`./graphify --json key orders.events.completed`.
+`graphify --json key orders.events.completed`.
 
 ## Outputs
 
 | File | Size | Purpose |
 |---|--:|---|
 | `../ARCHITECTURE_GRAPH.md` | ~20 KB | The cross-service surface. Read this once; it fits in context. |
-| `out/graph.json` | ~10 MB | The full graph. **Never read directly** — query it. |
-| `out/meta.json` | ~2 KB | Provenance: generation time, per-phase stats, repo HEADs. |
+| `graph.json` | ~10 MB | The full graph. **Never read directly** — query it. |
+| `meta.json` | ~2 KB | Provenance: generation time, per-phase stats, repo HEADs. |
 
 ## What it extracts
 
@@ -150,7 +150,7 @@ a prose count, an unstated enumeration, a number that turned out to be scoped. A
 
 ## Self-checking
 
-`./graphify doctor` asserts the invariants that would make the graph untrustworthy, and
+`graphify doctor` asserts the invariants that would make the graph untrustworthy, and
 separately reports drift it merely observed. It exits non-zero on a failure, so it works
 in CI:
 
@@ -184,7 +184,7 @@ different versions across repos, and routing keys with no publisher or no subscr
 ## Adding a repo
 
 Nothing to configure. `workspace.py` discovers repos from build files at build time, so a repo
-cloned into the workspace is picked up on the next `./graphify build`.
+cloned into the workspace is picked up on the next `graphify build`.
 
 ## Verified knowledge
 
@@ -223,25 +223,43 @@ Builds are incremental: parsed files are cached and re-used, so a no-op rebuild 
 against ~6s cold. The cache is keyed on the parser source as well as on file content, so
 changing a parser invalidates it rather than replaying objects that predate a new field.
 
-## Setup
+## Install
 
-Nothing to do — the first `./graphify <anything>` creates the virtualenv and installs
-requirements (~20s, once), then builds the graph. Python 3.10+ is the only prerequisite;
-set `GRAPHIFY_PYTHON=python3.12` to pick a different interpreter.
+```bash
+pip install graphify        # then run `graphify` from anywhere inside your workspace
+```
+
+Python 3.10+ is the only requirement. From a source checkout, `./graphify <anything>`
+creates its own virtualenv and installs the package into it on first run — set
+`GRAPHIFY_PYTHON=python3.12` to pick a different interpreter.
 
 `skill/SKILL.md` is a Claude Code skill definition — drop it in `~/.claude/skills/graphify/`
-and edit the two paths at the top so Claude reaches for the graph before grepping.
+and set the path at the top so Claude reaches for the graph before grepping.
 
 ### Where it thinks the workspace is
 
-Clone this next to your repos, or inside one of them. The root is **discovered**, not
-configured: graphify walks up from its own directory until it finds one holding two or more
-repos, which covers both layouts.
+The root is **discovered**, not configured: the current directory and its parents are tried
+first, then the directory graphify itself lives in, stopping at the first one holding two or
+more repos. So an installed `graphify` works from anywhere inside a workspace, and a
+checkout works whether it sits beside the repos or inside one of them.
 
 ```bash
-./graphify root            # the resolved workspace root
-GRAPHIFY_ROOT=/path/to/ws ./graphify build   # override for any other layout
+graphify root                              # the resolved workspace root
+GRAPHIFY_ROOT=/path/to/ws graphify build   # override for any other layout
 ```
 
 A wrong root produces an *empty graph rather than an error*, so `build` prints the root it
 used and shouts when it finds fewer than two repos.
+
+### Where it writes
+
+| | Default | Override |
+|---|---|---|
+| Graph and caches | `$XDG_CACHE_HOME/graphify/<workspace>-<hash>/`, or `out/` in a checkout | `GRAPHIFY_CACHE` |
+| Knowledge store | `kb/claims.json` in a checkout, else next to the cache | `GRAPHIFY_KB` |
+| Summary | `<workspace root>/ARCHITECTURE_GRAPH.md` | `--summary` |
+
+Derived data is keyed by workspace path on purpose. One installed copy of graphify serves
+every project on the machine, so a single shared output directory would let two workspaces
+overwrite each other's graph — and each would then answer questions about the other's code
+without anything looking wrong.

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-import model as M
+from .. import model as M
 
 
 def _fmt_count(n: int) -> str:

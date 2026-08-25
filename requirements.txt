@@ -1,7 +1,0 @@
-tree-sitter==0.25.2
-tree-sitter-kotlin==1.1.0
-tree-sitter-typescript
-tomli; python_version < "3.11"
-# tests/ — kept in the runtime env because the venv is disposable and a teammate
-# who changes a parser should be able to run them without a second install step.
-pytest

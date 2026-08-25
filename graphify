@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# graphify — cross-repo dependency graph for the ControlResell workspace.
+# graphify — run from a source checkout without installing it system-wide.
 #
-# First run on a fresh clone builds the virtualenv; every run after is a plain exec.
-# Set GRAPHIFY_PYTHON to pick an interpreter, GRAPHIFY_ROOT to override the discovered
-# workspace root.
+# First run creates a virtualenv and installs this package into it in editable mode;
+# every run after is a plain exec. `pip install graphify` gives the same command
+# without any of this.
+#
+# GRAPHIFY_PYTHON  pick an interpreter          GRAPHIFY_ROOT   override the workspace root
+# GRAPHIFY_CACHE   override where the graph goes GRAPHIFY_KB    override the knowledge store
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$HERE/.venv"
 
-if [ ! -x "$VENV/bin/python" ]; then
+if [ ! -x "$VENV/bin/graphify" ]; then
     PY="${GRAPHIFY_PYTHON:-python3}"
     if ! command -v "$PY" >/dev/null 2>&1; then
         echo "graphify: no '$PY' on PATH. Install Python 3.10+ or set GRAPHIFY_PYTHON." >&2
@@ -22,9 +25,9 @@ if [ ! -x "$VENV/bin/python" ]; then
         exit 1
     fi
     echo "graphify: first run — creating .venv (once, ~20s)" >&2
-    "$PY" -m venv "$VENV"
-    "$VENV/bin/pip" install --quiet --disable-pip-version-check -r "$HERE/requirements.txt" >&2
+    [ -x "$VENV/bin/python" ] || "$PY" -m venv "$VENV"
+    "$VENV/bin/pip" install --quiet --disable-pip-version-check -e "$HERE[dev]" >&2
     echo "graphify: ready" >&2
 fi
 
-exec "$VENV/bin/python" "$HERE/cli.py" "$@"
+exec "$VENV/bin/graphify" "$@"

@@ -12,13 +12,13 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-import model as M
-from model import Graph, Node
-from parsers.kotlin import KtDecl, KtFile, new_parser, parse_kotlin
-from parsers.gradle import parse_build_file, parse_catalog, parse_package_json
-from parsers.typescript import new_parsers, parse_typescript
-from freshness import ParseCache
-from workspace import (KOTLIN_EXT, PY_EXT, TS_EXT, Repo, discover, is_test,
+from . import model as M
+from .model import Graph, Node
+from .parsers.kotlin import KtDecl, KtFile, new_parser, parse_kotlin
+from .parsers.gradle import parse_build_file, parse_catalog, parse_package_json
+from .parsers.typescript import new_parsers, parse_typescript
+from .freshness import ParseCache
+from .workspace import (KOTLIN_EXT, PY_EXT, TS_EXT, Repo, discover, is_test,
                        module_of, source_set, walk_files)
 
 # --- ControlResell conventions ------------------------------------------
@@ -664,7 +664,7 @@ class Extractor:
         Only files that plausibly hold a DI module are re-parsed, which keeps
         this pass cheap; a binding declared elsewhere is simply not indexed.
         """
-        from parsers.koin import extract_bindings
+        from .parsers.koin import extract_bindings
         parser = new_parser()
         for rel, kf in self.kt_files.items():
             name = Path(rel).name

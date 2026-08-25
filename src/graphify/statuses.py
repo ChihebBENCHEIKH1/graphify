@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import re
 
-import model as M
-from extract import nid
+from . import model as M
+from .extract import nid
 
 # A thing moves through these. Anything else is a label, not a state.
 CLASSIFICATION = {

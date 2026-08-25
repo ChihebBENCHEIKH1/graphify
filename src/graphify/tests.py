@@ -11,10 +11,10 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-import model as M
-from extract import nid
-from parsers.kotlin import new_parser, parse_kotlin
-from workspace import KOTLIN_EXT, walk_files
+from . import model as M
+from .extract import nid
+from .parsers.kotlin import new_parser, parse_kotlin
+from .workspace import KOTLIN_EXT, walk_files
 
 _TEST_SRC = re.compile(r"/src/(jvmTest|test|commonTest|linuxTest|macosTest|mingwTest)/kotlin/")
 _BACKTICK_FN = re.compile(r"fun\s+`([^`]{4,140})`\s*\(")
