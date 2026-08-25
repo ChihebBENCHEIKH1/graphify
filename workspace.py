@@ -1,8 +1,8 @@
 """Workspace discovery: repos, modules, services, and the file walk.
 
-Nothing here is ControlResell-specific beyond the default exclude list -- repos
-and modules are discovered from build files, not hardcoded, so a repo cloned
-into the workspace tomorrow is picked up with no code change.
+Nothing here is workspace-specific beyond the default exclude list -- repos and
+modules are discovered from build files, not hardcoded, so a repo cloned into the
+workspace tomorrow is picked up with no code change.
 """
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ EXCLUDE_DIRS = {
     "build", "node_modules", ".git", ".gradle", ".idea", ".venv", "venv",
     "docker-data", "dist", "__pycache__", ".kotlin", ".expo", "out",
     "generated", ".next", "coverage", ".dart_tool", "Pods",
-    # Eclipse/JDT output. connector-vinted-catalog/bin holds 52 gitignored copies of
-    # its own sources; parsing them duplicates declarations and invents edges.
+    # Eclipse/JDT output. A `bin/` can hold gitignored copies of a module's own
+    # sources; parsing them duplicates declarations and invents edges.
     "bin",
 }
 
@@ -129,7 +129,7 @@ def discover(root: Path) -> dict[str, Repo]:
         if list(child.glob("helm/*/Chart.yaml")) or (child / "Chart.yaml").exists():
             repo.kinds.add("helm")
         if not repo.kinds:
-            # A docs-only repo (controlresell-ai) still deserves a node.
+            # A docs-only repo still deserves a node.
             repo.kinds.add("docs")
         repos[repo.name] = repo
     return repos

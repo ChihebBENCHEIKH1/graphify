@@ -1,46 +1,42 @@
 # graphify
 
-> Built for the ControlResell workspace and shaped by it — the extractors know Ktor
-> `@Resource` trees, Koin bindings, Exposed tables, sealed RabbitMQ payload unions and
-> Zodable contracts. It is open source because that shape is not unusual: any team running
-> a Kotlin service mesh across separate repos has the same unanswerable questions.
->
-> **The knowledge store (`kb/`) is not in this repo.** It holds verified claims about a
-> production system, including open security findings, so it ships privately alongside the
-> tool. `graphify know` is empty on a fresh public clone; everything else works. See
-> [Verified knowledge](#verified-knowledge).
+> Originally built for the ControlResell workspace, and open-sourced because that shape is
+> not unusual.
 
-A cross-repo dependency graph for the ControlResell workspace, built so that questions
-spanning several repos can be **asked** instead of answered by reading source trees into
-a context window.
+A dependency graph across every repo in a workspace, so that questions spanning several of
+them can be **asked** instead of answered by reading source trees into a context window.
 
-The workspace is ~474k lines of Kotlin across 15 repos plus ~214k lines of TypeScript.
-No single repo contains the answer to "who consumes this DTO", "what breaks if I change
-this routing key", or "which service handles this job variant" — those facts only exist
-in the *relationships between* repos, which is exactly what this builds.
+It targets the stack a Kotlin service mesh is usually made of — Ktor `@Resource` route
+trees, Koin bindings, Exposed tables, `kotlinx.serialization` wire DTOs and sealed payload
+unions, RabbitMQ topology — plus the TypeScript and Python that sit around it.
+
+Once a system is split across repos, no single repo contains the answer to "who consumes
+this DTO", "what breaks if I change this routing key", or "which service handles this job
+variant". Those facts exist only in the *relationships between* repos, which is what this
+builds.
 
 ```bash
-./graphify explain RepublishItemWorkflowImpl # ← start here: the full briefing
-./graphify build                            # ~2s warm, writes graph.json + ../ARCHITECTURE_GRAPH.md
-./graphify key platforms.jobs.response      # publishers, subscribers, payload types
-./graphify contract JobPostsCreatePayload    # fields + every consumer, across repos
-./graphify callers SendJobUseCase --depth 2  # inbound call / injection hierarchy
-./graphify impact JobPayload                 # blast radius, grouped by repo
-./graphify deps controlresell-connector-vinted   # pins in, pins out
-./graphify routes controlresell-backend      # reconstructed HTTP route table
-./graphify workflow Republish                # derived state machine of a workflow
-./graphify table ItemOnPlatforms             # columns + DTO mapping + schema drift
-./graphify find Account                      # locate anything by name
-./graphify trace "Skipping eBay republish"   # a reported message -> the emitting line
-./graphify status UserOnPlatformStatus       # where a domain status is written
-./graphify docs --drift-only                 # CLAUDE.md claims that no longer hold
-./graphify know slave-handlers               # what has already been verified, with evidence
+./graphify explain SendInvoiceWorkflowImpl   # ← start here: the full briefing
+./graphify build                             # ~2s warm, writes graph.json + ../ARCHITECTURE_GRAPH.md
+./graphify key orders.events.completed       # publishers, subscribers, payload types
+./graphify contract CreateOrderPayload       # fields + every consumer, across repos
+./graphify callers SendEmailUseCase --depth 2  # inbound call / injection hierarchy
+./graphify impact JobPayload                 # blast radius of a sealed union, grouped by repo
+./graphify deps my-service-worker            # pins in, pins out
+./graphify routes my-service-api             # reconstructed HTTP route table
+./graphify workflow Checkout                 # derived state machine of a workflow
+./graphify table Orders                      # columns + DTO mapping + schema drift
+./graphify find Account                      # locate an ambiguous name across repos
+./graphify trace "Skipping retry for order"  # a reported message -> the emitting line
+./graphify status OrderStatus                # where a domain status is written
+./graphify docs --drift-only                 # doc claims that no longer hold
+./graphify know di-conventions               # what has already been verified, with evidence
 ./graphify doctor                            # self-check invariants + report drift
 ./graphify stats                             # graph composition
 ```
 
 Add `--json` before any subcommand for machine-readable output:
-`./graphify --json key platforms.jobs.payload`.
+`./graphify --json key orders.events.completed`.
 
 ## Outputs
 
@@ -53,19 +49,20 @@ Add `--json` before any subcommand for machine-readable output:
 ## What it extracts
 
 **Contracts and events**
-- `@Zodable` / `@Serializable` wire DTOs, with their fields, nullability and defaults.
-  `@Zodable` means the type is code-generated into the npm packages the app consumes;
-  `@Serializable` alone means it is a real cross-service payload that never reaches TypeScript.
-- Sealed wire unions (`JobPayload`, `JobResponse`, …) and their `@SerialName` discriminators.
-- The RabbitMQ topology: every `RoutingKey`, who publishes it, who binds it, and the payload
-  type on each end — reconstructed from `*MessageBrokerImpl` send methods, `RabbitMQFactoryImpl`
-  key lists, and `when (routingKey)` dispatch tables.
-- `@ZodImport` cross-package contract edges, and the K8s CronJobs that publish over the
-  RabbitMQ management API.
+- `@Serializable` wire DTOs, with their fields, nullability and defaults. Types additionally
+  marked for TypeScript code-generation (`@Zodable`) are distinguished from those that stay
+  server-side, since only the first kind can break a frontend.
+- Sealed wire unions and their `@SerialName` discriminators — the shape most cross-service
+  payloads take.
+- The RabbitMQ topology: every routing key, who publishes it, who binds it, and the payload
+  type on each end — reconstructed from message-broker send methods, factory key lists, and
+  `when (routingKey)` dispatch tables.
+- Cross-package contract edges, and the K8s CronJobs that publish over the RabbitMQ
+  management API.
 
 **Structure and call hierarchy**
-- `extends` / `implements`, including generic supertypes — which is how a handler declares the
-  payload it handles (`TaskHandler<JobPayload.PostsCreate>`).
+- `extends` / `implements`, including generic supertypes — which is how a handler usually
+  declares the payload it handles (`TaskHandler<JobPayload.CreateOrder>`).
 - Koin DI bindings (interface → implementation) and constructor injection.
 - Call edges. Because use cases are `operator fun invoke` interfaces, a dependency call reads
   `getItemUseCase(id)` rather than `getItemUseCase.execute(id)`; each class's constructor is
@@ -73,14 +70,13 @@ Add `--json` before any subcommand for machine-readable output:
 - Ktor `@Resource` route trees, with URLs reconstructed by walking the `parent` chain.
 
 **Behaviour** (not just structure)
-- KDoc for every declaration and DTO field — the team documents heavily, so most of
-  "what does this do" is already written down and just needed indexing.
+- KDoc for every declaration and DTO field. In a well-documented codebase most of "what does
+  this do" is already written down and simply needed indexing.
 - Guard clauses: the early returns that stop a use case. Classified by exit scope,
   because `return@mapNotNull` skips one item while a bare `return` stops the work —
   reporting the first as "it stopped here" sends an investigation the wrong way.
-- Workflow state machines, derived from the `when(step)` dispatch in each
-  `*WorkflowImpl`: synchronous advances, the routing keys a step suspends on, and the
-  `ItemHistory` rows it writes.
+- Workflow state machines, derived from the `when(step)` dispatch in each `*WorkflowImpl`:
+  synchronous advances, the routing keys a step suspends on, and the history rows it writes.
 - Entry points: `explain` walks backwards to whatever actually triggers a class — the
   routing key, cron or HTTP route — rather than just naming its immediate caller.
 - Tests mapped to their subject, with backticked case names as behaviour prose.
@@ -90,20 +86,20 @@ Add `--json` before any subcommand for machine-readable output:
   literal segments so a *rendered* message (values already substituted) matches back to
   the template. Interpolation holes are removed, `+` concatenation is joined, and a
   an MCP result helper is detected by what it BUILDS (a `CallToolResult` with
-  `isError`) rather than by being named `error`. Kotlin only — the app's and
-  vision's messages are not indexed — and ~8% of messages carry no literal run
-  long enough to match.
+  `isError`) rather than by being named `error`. Kotlin only — TypeScript and Python
+  messages are not indexed — and ~8% of messages carry no literal run long enough to
+  match.
 
 
 **Domain status writes**
 - Where each domain status is set, and by what. Deliberately *not* a transition graph:
   only about half of writes have a statically knowable from-state, so it reports the
   writes it can prove and counts the opaque ones separately. Enums that merely classify
-  (`AccountPlatform`, `PreferenceType`) are excluded — nothing transitions through them.
+  rather than transition are excluded — nothing moves through them.
 
 **Doc verification**
-- The claims the 16 `CLAUDE.md` files make — file paths, routing keys, symbols, gradle
-  modules, version pins — checked against the code. Precision-first: an ambiguous claim
+- The claims the workspace's `CLAUDE.md` files make — file paths, routing keys, symbols,
+  gradle modules, version pins — checked against the code. Precision-first: an ambiguous claim
   (a bare filename, a metasyntactic path, an approximate count) is reported as
   *unchecked* rather than guessed at, because a false drift report costs more trust than
   a missed one.
@@ -113,9 +109,9 @@ Add `--json` before any subcommand for machine-readable output:
   Since there is no migration tool, DTO fields with no matching column are flagged.
 
 **Across languages**
-- TypeScript imports from the generated `controlresell*` packages, linked back to the Kotlin
+- TypeScript imports from code-generated contract packages, linked back to the Kotlin
   declaration they were generated from.
-- Python/FastAPI routes and the `controlresell-vision` bus handlers.
+- Python/FastAPI routes and message-bus handlers.
 
 ## How it works
 
@@ -123,13 +119,14 @@ Add `--json` before any subcommand for machine-readable output:
 and TOML/regex for build files. Parsing the whole workspace takes about 6 seconds.
 
 Symbol resolution is **import-directed**: a bare `Foo` resolves against the file's own import
-list first, then its package, then a globally unique simple name. That ordering matters here —
-`Account`, `Order`, `Lot`, `Buyer` and `Supplier` all name different things in different repos,
-and a naive global match would silently wire `controlresell-wholesale` to the backend.
+list first, then its package, then a globally unique simple name. That ordering is what makes
+a multi-repo graph trustworthy — names like `Account`, `Order` or `Buyer` routinely mean
+different things in different services, and a naive global match silently wires two unrelated
+subsystems together.
 
-Everything ControlResell-specific lives in `extract.py`, `messaging.py` and `httproutes.py`.
-The parsers in `parsers/` only report what the source says, so they stay correct when the
-house style shifts.
+Everything workspace-specific lives in `extract.py`, `messaging.py` and `httproutes.py`. The
+parsers in `parsers/` only report what the source says, so they stay correct when the house
+style shifts.
 
 ## Out of scope
 
@@ -137,20 +134,19 @@ house style shifts.
 not grow NLP heuristics to look thorough. Three classes of documentation claim are
 therefore **OUT_OF_SCOPE**, permanently:
 
-| Shape | Example from these docs | Why not |
+| Shape | Example | Why not |
 |---|---|---|
-| Enumerations stated as prose | "i18n **FR+EN** mandatory" (the app ships 8 locales) | Requires knowing a two-item list was meant to be exhaustive |
-| Counts whose counting rule is unstated | "~25 route groups" | Three defensible answers: 40 route-builder calls, 21 route directories, 25 registrations |
-| Scoped or threshold numbers | "478 issues across **4 modules**", "from **≥3 repos**" | Reads as a total, is not one — both produced false drift before the whitelist tightened |
+| Enumerations stated as prose | "i18n **FR+EN** mandatory" when the app ships eight locales | Requires knowing a two-item list was meant to be exhaustive |
+| Counts whose counting rule is unstated | "~25 route groups" | Several defensible answers: route-builder calls, route directories, registrations |
+| Scoped or threshold numbers | "478 issues across **4 modules**", "from **≥3 repos**" | Reads as a total and is not one — both produced false drift before the whitelist tightened |
 
 Cardinality checks are therefore restricted to a **closed whitelist** of nouns whose count
-cannot plausibly be scoped — routing keys, Exposed tables, locale directories — plus
+cannot plausibly be scoped — routing keys, database tables, locale directories — plus
 version pins and file paths, which are structured by construction.
 
-The consequence is worth stating plainly: real drift exists in these docs that the tool
-cannot see. The webhook count (says six repos, is seven), the locale claim, and the
-connector prefetch value (says 10, Helm says 50) are all genuine and all invisible here.
-A clean `graphify docs` means *the structured claims hold* — not that the docs are true.
+The consequence is worth stating plainly: real drift can exist that the tool cannot see —
+a prose count, an unstated enumeration, a number that turned out to be scoped. A clean
+`graphify docs` means *the structured claims hold*, not that the docs are true.
 
 ## Self-checking
 
@@ -171,17 +167,13 @@ different versions across repos, and routing keys with no publisher or no subscr
 ## Known limits
 
 - **Static only.** Reflection and runtime-built names are followed only where the pattern is
-  recognised. The slave `ServiceLoader` SPI is; a dynamically assembled routing key is not.
+  recognised. A `ServiceLoader` SPI is; a dynamically assembled routing key is not.
 - **Test sources are excluded** by default. Pass `--include-tests` to include them.
 - **Edges are never guessed.** If a type cannot be resolved, no edge is emitted — so recall is
   imperfect by design and precision is favoured. `graphify stats` reports the counts.
-- **Two HTTP surfaces are not covered:** the backend's legacy kaccelero routers
-  (`@APIMapping`, ~25 endpoints under 8 routers registered by `configureLegacyRouting()`)
-  and route DSL that lives outside a `/routes/` directory or a `*Routes.kt` file
-  (connector-slave's `SlaveHttpServerImpl`). The Ktor `@Resource` surface is complete.
-- **HTTP coverage:** the Ktor `@Resource` surface and the backend's legacy kaccelero
-  routers are both indexed. Route DSL living outside a `/routes/` directory or a
-  `*Routes.kt` file is not (connector-slave's `SlaveHttpServerImpl`).
+- **HTTP coverage:** the Ktor `@Resource` surface is complete, and annotation-based legacy
+  routers are indexed too. Route DSL declared inline — outside a `/routes/` directory and
+  outside a `*Routes.kt` file — is not found.
 - **A stale checkout makes a stale graph.** Repo versions and commit SHAs are recorded in the
   summary's last table so drift is visible rather than silent.
 - **The tree-sitter Kotlin grammar cannot parse `single<Iface> { Impl() }`** — without type
@@ -196,27 +188,29 @@ cloned into the workspace is picked up on the next `./graphify build`.
 
 ## Verified knowledge
 
-`kb/claims.json` is the one artifact that cannot be rebuilt from source. The graph itself
-takes 11 seconds; those claims came from discovery runs that read far more than the parsers
-do, and they are re-verified against the tree on every build — a claim that stops holding is
-reported stale rather than trusted forever.
-
-**It is deliberately absent from this repo.** A knowledge store describes one workspace's
-internals, which makes it both useless to anyone else and unsafe to publish. Point `KB` in
-`cli.py` at your own store, or start empty and let `--reseed` build one.
-
-`graphify know <topic>` returns what has already been established about this workspace —
+`graphify know <topic>` returns what has already been established about your workspace —
 conventions, gotchas and counts — each with its file:line evidence.
 
-The point is to stop paying twice. Facts like "a browser slave registers its handler
-through a `META-INF/services` SPI file naming a `TaskHandlerRouterProvider`" or "Exposed
-keeps the CamelCase object name verbatim for an unnamed table" were each established once
-by a real investigation. Without a store they get re-derived every session.
+The point is to stop paying twice. Facts like "a handler is registered through a
+`META-INF/services` SPI file naming its provider" or "Exposed keeps the CamelCase object
+name verbatim for an unnamed table" are each established once by a real investigation.
+Without somewhere to put them they get re-derived every session.
+
+The store lives in `kb/claims.json`, which is **not shipped with this repo** — a knowledge
+base describes one workspace's internals, which makes it both useless to anyone else and
+unwise to publish. `graphify know` is simply empty on a fresh clone; everything else works.
+Build your own with `--reseed`, or point `KB` in `cli.py` somewhere else.
+
+It is also the one artifact that cannot be rebuilt from source: the graph takes about ten
+seconds, but these claims come from investigations that read far more than the parsers do.
+They are re-verified against the tree on every build, so a claim that stops holding is
+reported stale rather than trusted forever.
 
 Claims are **self-verifying**: each carries a declarative check — a count, a file
 predicate, a node or edge lookup — re-evaluated on every build. Checks are data, never
 executable code. A claim whose check fails is marked `STALE` with the reason, and never
-silently trusted. Of 565 seeded claims, 430 carry a working check.
+silently trusted. Not every claim is mechanically checkable; the ones that are not are
+reported as `UNCHECKED` rather than counted as verified.
 
 ## Freshness
 
@@ -235,14 +229,14 @@ Nothing to do — the first `./graphify <anything>` creates the virtualenv and i
 requirements (~20s, once), then builds the graph. Python 3.10+ is the only prerequisite;
 set `GRAPHIFY_PYTHON=python3.12` to pick a different interpreter.
 
-Team-wide, this ships inside `controlresell-ai`, so `./install.sh` in that repo does the
-setup and points the `graphify` Claude skill at this clone.
+`skill/SKILL.md` is a Claude Code skill definition — drop it in `~/.claude/skills/graphify/`
+and edit the two paths at the top so Claude reaches for the graph before grepping.
 
 ### Where it thinks the workspace is
 
-The root is **discovered**, not configured: graphify walks up from its own directory until
-it finds one holding two or more repos. That covers both layouts it actually runs in — as
-a sibling of the repos, and inside `controlresell-ai/graphify/`.
+Clone this next to your repos, or inside one of them. The root is **discovered**, not
+configured: graphify walks up from its own directory until it finds one holding two or more
+repos, which covers both layouts.
 
 ```bash
 ./graphify root            # the resolved workspace root

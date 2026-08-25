@@ -77,8 +77,12 @@ def _evidence(text: str, root: Path, limit: int = 4) -> list[str]:
     out: list[str] = []
     for m in _FILE_LINE.finditer(text or ""):
         path = m.group(1).lstrip("./")
-        if path.startswith("home/"):
-            path = path.split("Controlresell/", 1)[-1]
+        # Transcripts often quote absolute paths. Re-anchor them on the workspace by
+        # its own directory name rather than a hardcoded one, which only worked on the
+        # machine the name was taken from.
+        marker = root.name + "/"
+        if marker in path:
+            path = path.split(marker, 1)[-1]
         if "/" not in path:
             continue
         if not (root / path).exists():
@@ -210,11 +214,11 @@ def derive(kb: Knowledge, graph, stats: dict) -> int:
         return sum(1 for x in graph.nodes.values() if x.kind == kind_)
 
     add("derived-routing-keys",
-        f"The RabbitMQ contract has exactly {count('routing_key')} routing keys, all "
-        "declared in one enum in controlresell-core.", "messaging",
+        f"The message contract has exactly {count('routing_key')} routing keys.",
+        "messaging",
         {"op": "count", "kind": "routing_key", "eq": count("routing_key")},
-        "controlresell-core/core-commons/.../models/application/RoutingKey.kt is the "
-        "single source of truth; every other service resolves through it.")
+        "Where they are declared in one enum, that enum is the single source of truth "
+        "and every other service resolves through it.")
     add("derived-tables",
         f"There are {count('table')} Exposed tables and "
         f"{sum(len(t.attrs.get('columns', [])) for t in graph.nodes.values() if t.kind == 'table')} "

@@ -268,9 +268,9 @@ class Extractor:
         """Parse every file first, then declare.
 
         The two phases exist because a handful of fully-qualified names are declared
-        in more than one repo (connector-vinted and connector-vinted-ws each carry a
-        copy of `…infrastructure.redis.RedisService`). Those must not collapse into a
-        single node, and that can only be known once everything has been parsed.
+        in more than one repo — two services carrying their own copy of the same
+        `…infrastructure.redis.RedisService`, say. Those must not collapse into a single
+        node, and that can only be known once everything has been parsed.
         """
         parser = new_parser()
         order: list[tuple] = []
