@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "graphify"
+name = "graphify-cli"
 version = "0.1.0"
 description = "Ask your codebase structural questions instead of grepping for them: a dependency graph across every repo in a workspace."
 readme = "README.md"

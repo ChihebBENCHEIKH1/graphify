@@ -226,8 +226,11 @@ changing a parser invalidates it rather than replaying objects that predate a ne
 ## Install
 
 ```bash
-pip install graphify        # then run `graphify` from anywhere inside your workspace
+pip install graphify-cli    # then run `graphify` from anywhere inside your workspace
 ```
+
+The distribution is `graphify-cli` because `graphify` was already claimed on PyPI; the
+command and the import package are both `graphify`.
 
 Python 3.10+ is the only requirement. From a source checkout, `./graphify <anything>`
 creates its own virtualenv and installs the package into it on first run — set
