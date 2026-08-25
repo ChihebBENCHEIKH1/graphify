@@ -1,0 +1,9 @@
+.venv/
+out/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# ControlResell-internal: 563 verified claims about production service topology,
+# credential handling and open security findings. Ships privately via controlresell-ai.
+kb/

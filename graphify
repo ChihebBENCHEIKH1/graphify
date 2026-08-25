@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# graphify — cross-repo dependency graph for the ControlResell workspace.
+#
+# First run on a fresh clone builds the virtualenv; every run after is a plain exec.
+# Set GRAPHIFY_PYTHON to pick an interpreter, GRAPHIFY_ROOT to override the discovered
+# workspace root.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VENV="$HERE/.venv"
+
+if [ ! -x "$VENV/bin/python" ]; then
+    PY="${GRAPHIFY_PYTHON:-python3}"
+    if ! command -v "$PY" >/dev/null 2>&1; then
+        echo "graphify: no '$PY' on PATH. Install Python 3.10+ or set GRAPHIFY_PYTHON." >&2
+        exit 1
+    fi
+    ver="$("$PY" -c 'import sys; print("%d%02d" % sys.version_info[:2])')"
+    if [ "$ver" -lt 310 ]; then
+        echo "graphify: Python 3.10+ required, found $("$PY" --version 2>&1)." >&2
+        echo "  macOS:  brew install python@3.12" >&2
+        echo "  then:   GRAPHIFY_PYTHON=python3.12 $0 build" >&2
+        exit 1
+    fi
+    echo "graphify: first run — creating .venv (once, ~20s)" >&2
+    "$PY" -m venv "$VENV"
+    "$VENV/bin/pip" install --quiet --disable-pip-version-check -r "$HERE/requirements.txt" >&2
+    echo "graphify: ready" >&2
+fi
+
+exec "$VENV/bin/python" "$HERE/cli.py" "$@"
