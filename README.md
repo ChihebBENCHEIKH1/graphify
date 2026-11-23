@@ -38,6 +38,8 @@ graphify stats                             # graph composition
 Add `--json` before any subcommand for machine-readable output:
 `graphify --json key orders.events.completed`.
 
+Try the [two-service RabbitMQ routing example](examples/rabbitmq-routing/) to trace a key from the publisher to its binding and handler. The [walkthrough](https://www.chihebbencheikh.com/case-studies/graphify-rabbitmq-routing/) explains the output.
+
 ## Outputs
 
 | File | Size | Purpose |
