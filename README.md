@@ -1,5 +1,7 @@
 # graphify
 
+[![CI](https://github.com/ChihebBENCHEIKH1/graphify/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ChihebBENCHEIKH1/graphify/actions/workflows/ci.yml)
+
 > Originally built for the ControlResell workspace, and open-sourced because that shape is
 > not unusual.
 
@@ -39,6 +41,20 @@ Add `--json` before any subcommand for machine-readable output:
 `graphify --json key orders.events.completed`.
 
 Try the [two-service RabbitMQ routing example](examples/rabbitmq-routing/) to trace a key from the publisher to its binding and handler. The [walkthrough](https://www.chihebbencheikh.com/case-studies/graphify-rabbitmq-routing/) explains the output.
+
+## Checks
+
+CI installs the package and runs its tests on Python 3.10, 3.11 and 3.12. This
+includes an installed-CLI check against the two-service example: it verifies the
+publisher, both subscriber evidence types and the payload, and checks that an
+unknown routing key fails. No Kotlin build or RabbitMQ server is needed.
+
+To run the same checks in a virtual environment:
+
+```sh
+python -m pip install ".[dev]"
+python -m pytest -q
+```
 
 ## Outputs
 
