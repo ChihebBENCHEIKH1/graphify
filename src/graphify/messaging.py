@@ -14,8 +14,7 @@ from pathlib import Path
 from . import model as M
 from .extract import nid
 
-# The five typed broker facades. Every AMQP publish in the workspace goes
-# through a `send<Name>` method on one of them.
+# Typed broker facades used to identify AMQP wrapper methods.
 BROKER_SUPER = "RabbitMQMessageBroker"
 FACTORY_SUPER = "RabbitMQFactoryImpl"
 
@@ -25,7 +24,7 @@ _RK_TOKEN = re.compile(r"\bRoutingKey\.([A-Z][A-Z0-9_]*)")
 _RK_BRANCH = re.compile(r"\bRoutingKey\.([A-Z][A-Z0-9_]*)\.key\s*->")
 _DECODE = re.compile(r"decodeFromString<\s*([A-Za-z_][A-Za-z0-9_.]*)")
 _SERVICE_TOKEN = re.compile(r"\bService\.([A-Z][A-Z0-9_]*)\b")
-_SEND_CALL = re.compile(r"\bsend[A-Z][A-Za-z0-9]*")
+_LEGACY_CALL = re.compile(r"\.(send[A-Z][A-Za-z0-9]*)\s*\(")
 _JOB_CTOR = re.compile(r"\b(JobPayload|JobResponse)\.([A-Za-z][A-Za-z0-9]*)\s*\(")
 # connector-slave dispatches AccountsDeclare / AccountsRestart with a plain
 # `if (request.payload is JobPayload.X)` guard rather than a `when` arm.
@@ -83,22 +82,22 @@ def _link_headers_exchange(ext, rk_by_const) -> None:
 
 
 def _measure_publish_coverage(ext, methods) -> None:
-    """How many real `send<Name>(` call sites became edges.
+    """How many recognized broker calls became edges.
 
     A standing regression guard: a walk that misses a syntactic position (top-level
     route functions did, once) shows up here as a coverage drop rather than as a
     silently emptier graph.
     """
-    if not methods:
+    names = set(methods) - {"__by_broker__"}
+    if not names:
         return
-    names = set(methods)
-    found = 0
+    found = ext.stats.get("typed_publish_call_sites", 0)
     for rel, kf in ext.kt_files.items():
         try:
             text = (ext.root / rel).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for m in re.finditer(r"\.(send[A-Z][A-Za-z0-9]*)\s*\(", text):
+        for m in _LEGACY_CALL.finditer(text):
             if m.group(1) in names:
                 found += 1
     edges = ext.stats.get("publish_edges", 0)
@@ -191,7 +190,7 @@ def _index_services(ext) -> dict[str, str]:
 
 # ------------------------------------------------------------------- publishers
 def _index_brokers(ext, rk_by_const) -> dict[str, dict]:
-    """`send<Name>` -> the routing key it publishes and the payload it carries."""
+    """Index broker wrappers around publish or publishAt with known routing keys."""
     methods: dict[str, dict] = {}
     by_broker: dict[tuple, dict] = {}     # (broker interface, method) -> info
     for fqn, d in ext.decl_by_fqn.items():
@@ -200,21 +199,21 @@ def _index_brokers(ext, rk_by_const) -> dict[str, dict]:
         rel = ext.file_of_fqn.get(fqn, "")
         ext.stats["broker_impls"] += 1
         for fn in d.functions:
-            if not fn.name.startswith("send"):
-                continue
             consts: list[str] = []
+            publishes = False
             delayed = False
             exchange = ""
             for c in fn.calls:
                 if c.callee in ("publish", "publishAt"):
+                    publishes = True
                     consts += _RK_TOKEN.findall(c.args or "")
                     if c.callee == "publish" and c.args:
                         exchange = (c.args.lstrip("( ").split(",", 1)[0]).strip()
                     if c.callee == "publishAt":
                         delayed = True
-                if c.callee == "publishAt":
-                    delayed = True
-            if not consts:
+            if not consts or consts[0] not in rk_by_const:
+                if publishes:
+                    ext.stats["broker_methods_without_static_key"] += 1
                 continue
             payload = ""
             for p in fn.params:
@@ -245,13 +244,14 @@ def _index_brokers(ext, rk_by_const) -> dict[str, dict]:
                     by_broker[(sup.name, fn.name)] = methods[fn.name]
             by_broker[(d.name, fn.name)] = methods[fn.name]
 
-            ext.stats["broker_send_methods"] += 1
+            if fn.name.startswith("send"):
+                ext.stats["broker_send_methods"] += 1
     methods["__by_broker__"] = by_broker
     return methods
 
 
 def _call_sources(ext, kf, rel):
-    """(node id, broker field names, calls) for every place code can live in a file.
+    """Yield each call scope with its declared receiver types.
 
     Ktor route files carry no class at all -- they are top-level
     `fun Route.xxxRoutes(deps) = with(deps) { ... }` -- so a walk over declarations
@@ -259,8 +259,7 @@ def _call_sources(ext, kf, rel):
     """
     for d in kf.decls:
         yield (nid("kt", d.fqn),
-               {p.name for p in d.ctor_params
-                if p.type and p.type.endswith("MessageBroker")},
+               {p.name: p.type for p in d.ctor_params if p.type},
                d.calls)
     repo = rel.split("/", 1)[0]
     for fn in kf.top_functions:
@@ -269,11 +268,10 @@ def _call_sources(ext, kf, rel):
         fqn = f"{kf.package}.{fn.name}" if kf.package else fn.name
         key = ext._key(fqn, repo)
         yield (nid("kt", key),
-               {p.name for p in fn.params
-                if p.type and p.type.endswith("MessageBroker")},
+               {p.name: p.type for p in fn.params if p.type},
                fn.calls)
     if kf.top_calls:
-        yield (nid(M.REPO, repo), set(), kf.top_calls)
+        yield (nid(M.REPO, repo), {}, kf.top_calls)
 
 
 def _runs_handlers(ext, repo: str) -> bool:
@@ -317,7 +315,7 @@ def _library_consumers(ext, services) -> dict[str, list[str]]:
 
 
 def _link_publishers(ext, methods, services, rk_by_const) -> None:
-    """Every call site of a `send<Name>` becomes a PUBLISHES edge."""
+    """Link calls to recognized broker wrappers."""
     libs = _library_consumers(ext, services)
     for rel, kf in ext.kt_files.items():
         repo = rel.split("/", 1)[0]
@@ -325,29 +323,27 @@ def _link_publishers(ext, methods, services, rk_by_const) -> None:
         # Code in a library module runs inside whichever services link it.
         lib_svcs = next((v for k, v in libs.items() if rel.startswith(k + "/")), None)
         by_broker = methods.get("__by_broker__", {})
-        for src, broker_fields, calls in _call_sources(ext, kf, rel):
-            if src not in ext.g.nodes:
-                continue
-            # field name -> declared broker interface, for precise attribution
-            field_types = {}
-            for dcl in kf.decls:
-                for prm in dcl.ctor_params:
-                    if prm.type and prm.type.endswith("MessageBroker"):
-                        field_types[prm.name] = prm.type
-            d = type("D", (), {"fqn": src.split(":", 1)[1]})()
+        for src, field_types, calls in _call_sources(ext, kf, rel):
+            broker_fields = {name for name, typ in field_types.items()
+                             if typ.endswith("MessageBroker")}
+            fqn = src.split(":", 1)[1]
             for c in calls:
-                info = methods.get(c.callee)
-                if not info:
-                    continue
                 recv = c.receiver.split(".")[-1] if c.receiver else ""
-                iface = field_types.get(recv)
-                if iface and (iface, c.callee) in by_broker:
-                    info = by_broker[(iface, c.callee)]
-                # A bare call with no broker receiver is almost always a
-                # same-named helper, so require the receiver to look like one.
-                if c.receiver and broker_fields and c.receiver.split(".")[-1] not in broker_fields:
-                    if "roker" not in c.receiver and "abbit" not in c.receiver:
-                        continue
+                typed = by_broker.get((field_types.get(recv), c.callee))
+                if re.fullmatch(r"send[A-Z][A-Za-z0-9]*", c.callee):
+                    # Retain legacy discovery for DSL receivers with no declared type.
+                    info = typed or methods.get(c.callee)
+                    if not typed and recv and broker_fields and recv not in broker_fields:
+                        if "roker" not in c.receiver and "abbit" not in c.receiver:
+                            continue
+                else:
+                    # Other wrapper names require a declared broker receiver.
+                    # A same-named method on an unrelated receiver is not evidence.
+                    info = typed
+                    if info:
+                        ext.stats["typed_publish_call_sites"] += 1
+                if not info or src not in ext.g.nodes:
+                    continue
                 rid = rk_by_const.get(info["rk"])
                 if not rid:
                     continue
@@ -377,12 +373,12 @@ def _link_publishers(ext, methods, services, rk_by_const) -> None:
                                attrs={"via": c.callee})
                 ext.stats["publish_edges"] += 1
                 if info["payload"]:
-                    tgt = ext._resolve(info["payload"].split("<")[0], kf, d.fqn)
+                    tgt = ext._resolve(info["payload"].split("<")[0], kf, fqn)
                     if tgt:
                         ext.g.add_edge(rid, nid("kt", tgt), M.CARRIES,
                                        attrs={"direction": "publish"})
                 if variant:
-                    tgt = ext._resolve(variant, kf, d.fqn)
+                    tgt = ext._resolve(variant, kf, fqn)
                     if tgt:
                         ext.g.add_edge(rid, nid("kt", tgt), M.CARRIES,
                                        file=rel, line=c.line,

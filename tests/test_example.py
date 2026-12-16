@@ -40,3 +40,64 @@ def test_installed_cli_traces_the_rabbitmq_example(tmp_path):
     )
     assert missing.returncode != 0
     assert "no routing key matching" in missing.stderr
+
+
+def test_publisher_uses_broker_behavior_and_receiver_type(tmp_path):
+    from shutil import copytree
+
+    example = Path(__file__).resolve().parents[1] / "examples" / "rabbitmq-routing"
+    root = tmp_path / "example"
+    copytree(example, root)
+    sources = root / "orders/src/main/kotlin/demo"
+    broker = sources / "OrdersMessageBroker.kt"
+    broker.write_text(broker.read_text().replace(
+        "fun sendOrderCompleted", "fun publishOrderCompleted"
+    ).replace(
+        "    fun publishOrderCompleted",
+        """    fun publishOther(payload: OrderCompleted) {
+        publish(exchangeName, "runtime.value", payload)
+    }
+
+    fun publishOrderCompleted""",
+    ))
+    (sources / "OrdersUseCase.kt").write_text("""package demo.orders
+
+import demo.events.OrderCompleted
+
+class OrdersUseCase(private val messageBroker: OrdersMessageBroker, private val other: Other) {
+    fun complete(orderId: String) {
+        messageBroker.publishOrderCompleted(OrderCompleted(orderId))
+        messageBroker.publishOther(OrderCompleted(orderId))
+        other.publishOrderCompleted(OrderCompleted(orderId))
+    }
+}
+
+class Other {
+    fun publishOrderCompleted(payload: OrderCompleted) {}
+    fun use(payload: OrderCompleted) {
+        this.publishOrderCompleted(payload)
+    }
+}
+""")
+    cache = tmp_path / "cache"
+    env = dict(os.environ, GRAPHIFY_ROOT=str(root), GRAPHIFY_CACHE=str(cache),
+               GRAPHIFY_TRANSCRIPTS="")
+    env.pop("PYTHONPATH", None)
+
+    def run(*args):
+        return subprocess.check_output(
+            [sys.executable, "-m", "graphify", *args],
+            cwd=tmp_path, env=env, text=True, timeout=30,
+        )
+
+    run("build", "--summary", str(cache / "ARCHITECTURE_GRAPH.md"))
+    result, = json.loads(run("--json", "key", "orders.events.completed"))
+    assert [(p["service"], p["via"]) for p in result["publishers"]] == [
+        ("orders", "publishOrderCompleted")
+    ]
+    assert {s["via"] for s in result["subscribers"]} == {"queueBind", "dispatch"}
+    assert [p["type"] for p in result["payloads"]] == ["OrderCompleted"]
+    stats = json.loads((cache / "meta.json").read_text())["stats"]
+    assert stats["publish_call_sites_in_source"] == 1
+    assert stats["publish_coverage_pct"] == 100
+    assert stats["broker_methods_without_static_key"] == 1

@@ -1290,10 +1290,10 @@ def cmd_doctor(args) -> int:
         sites = st.get("publish_call_sites_in_source", 0)
         got = st.get("publish_edges", 0)
         if cov < 90:
-            fails.append(f"publish-site coverage {cov}% ({got}/{sites} `send*` call "
+            fails.append(f"publish-site coverage {cov}% ({got}/{sites} broker call "
                          f"sites became edges) — a call position is being missed")
         else:
-            oks.append(f"publish-site coverage {cov}% ({got}/{sites} `send*` call sites)")
+            oks.append(f"publish-site coverage {cov}% ({got}/{sites} broker call sites)")
 
     dups = st.get("duplicate_fqns", 0)
     if dups:

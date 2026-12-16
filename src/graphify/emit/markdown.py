@@ -540,10 +540,14 @@ def _caveats(g, w, meta) -> None:
       "over recall: a missing edge is likelier than a wrong one.")
     cov = st.get("publish_coverage_pct")
     if cov is not None:
-        w(f"- **Measured recall on the one thing that can be checked exactly:** "
-          f"`{cov}%` of `send*` publish call sites in source became graph edges "
+        w(f"- **Coverage of recognized Kotlin publisher calls:** "
+          f"`{cov}%` of recognized broker call sites in source became graph edges "
           f"({st.get('publish_edges', 0)}/{st.get('publish_call_sites_in_source', 0)}). "
           "`./graphify doctor` fails the build if that drops below 90%.")
+    missing_keys = st.get("broker_methods_without_static_key", 0)
+    if missing_keys:
+        w(f"- {missing_keys} Kotlin broker wrapper(s) called publish or publishAt "
+          "without a known static routing key. Those wrappers produce no publisher edge.")
     w("- **A stale local checkout produces a stale graph.** Repo versions and commit "
       "SHAs are recorded below so this is visible rather than silent.")
     w("")
