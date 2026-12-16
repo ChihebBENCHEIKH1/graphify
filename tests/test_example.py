@@ -101,3 +101,57 @@ class Other {
     assert stats["publish_call_sites_in_source"] == 1
     assert stats["publish_coverage_pct"] == 100
     assert stats["broker_methods_without_static_key"] == 1
+
+
+def test_typed_top_level_handler_traces_delayed_publish(tmp_path):
+    root = tmp_path / "workspace"
+    for repo in ("billing", "notifications"):
+        (root / repo).mkdir(parents=True)
+        (root / repo / "settings.gradle.kts").write_text(f'rootProject.name = "{repo}"\n')
+    (root / "billing/Billing.kt").write_text("""package example.billing
+
+enum class RoutingKey(val key: String) {
+    INVOICE_DUE("invoice.due"),
+}
+
+data class InvoiceDue(val invoiceId: String)
+interface RabbitMQMessageBroker
+
+class BillingBroker(private val publishAt: (String, InvoiceDue) -> Unit) : RabbitMQMessageBroker {
+    fun scheduleInvoice(payload: InvoiceDue) {
+        publishAt(RoutingKey.INVOICE_DUE.key, payload)
+    }
+}
+fun handleInvoice(broker: BillingBroker, id: String) {
+    broker.scheduleInvoice(InvoiceDue(id))
+}
+""")
+    (root / "notifications/NotificationTopology.kt").write_text("""package example.notifications
+
+import example.billing.RoutingKey
+
+open class RabbitMQFactoryImpl
+class NotificationTopology : RabbitMQFactoryImpl() {
+    val keys = listOf(RoutingKey.INVOICE_DUE)
+}
+""")
+    cache = tmp_path / "cache"
+    env = dict(os.environ, GRAPHIFY_ROOT=str(root), GRAPHIFY_CACHE=str(cache),
+               GRAPHIFY_TRANSCRIPTS="")
+    env.pop("PYTHONPATH", None)
+
+    subprocess.run([sys.executable, "-m", "graphify", "build", "--summary",
+                    str(cache / "ARCHITECTURE_GRAPH.md")],
+                   cwd=tmp_path, env=env, capture_output=True, check=True, timeout=30)
+    output = subprocess.check_output(
+        [sys.executable, "-m", "graphify", "--json", "key", "invoice.due"],
+        cwd=tmp_path, env=env, text=True, timeout=30,
+    )
+    result, = json.loads(output)
+    assert [(p["service"], p["via"]) for p in result["publishers"]] == [
+        ("billing", "scheduleInvoice")
+    ]
+    assert [(s["service"], s["via"]) for s in result["subscribers"]] == [
+        ("notifications", "queueBind")
+    ]
+    assert [p["type"] for p in result["payloads"]] == ["InvoiceDue"]

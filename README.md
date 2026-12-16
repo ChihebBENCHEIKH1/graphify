@@ -90,7 +90,7 @@ python -m pytest -q
   server-side, since only the first kind can break a frontend.
 - Sealed wire unions and their `@SerialName` discriminators — the shape most cross-service
   payloads take.
-- The RabbitMQ topology: every routing key, who publishes it, who binds it, and the payload
+- The RabbitMQ topology: recognized routing keys, their publishers and bindings, and the payload
   type on each end — reconstructed from message-broker publish calls, factory key lists, and
   `when (routingKey)` dispatch tables.
 - Cross-package contract edges, and the K8s CronJobs that publish over the RabbitMQ
@@ -251,15 +251,9 @@ reported as `UNCHECKED` rather than counted as verified.
 
 ## Freshness
 
-Every query stats the source tree (~110ms) and rebuilds if anything changed, naming the
-files that moved. A stale graph answers confidently and wrongly, and nothing about the
-answer looks off — that is the failure mode most likely to waste an hour, so it is made
-impossible rather than documented. `--stale-ok` skips the check.
+Queries compare source file sizes and modification times with the last build. When they change, Graphify names the affected files and rebuilds the graph. Use `--stale-ok` to query the saved graph.
 
-Builds are incremental: parsed files are cached and re-used, so a no-op rebuild is ~2s
-against ~6s cold. The cache is keyed on the parser source as well as on file content, so
-changing a parser invalidates it rather than replaying objects that predate a new field.
-
+Run `graphify build` after upgrading so the saved graph reflects the new extractor. Incremental builds can reuse parsed files. A change to the parsers invalidates that cache.
 
 ## Workspace discovery
 

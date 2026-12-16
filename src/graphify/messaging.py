@@ -24,7 +24,7 @@ _RK_TOKEN = re.compile(r"\bRoutingKey\.([A-Z][A-Z0-9_]*)")
 _RK_BRANCH = re.compile(r"\bRoutingKey\.([A-Z][A-Z0-9_]*)\.key\s*->")
 _DECODE = re.compile(r"decodeFromString<\s*([A-Za-z_][A-Za-z0-9_.]*)")
 _SERVICE_TOKEN = re.compile(r"\bService\.([A-Z][A-Z0-9_]*)\b")
-_LEGACY_CALL = re.compile(r"\.(send[A-Z][A-Za-z0-9]*)\s*\(")
+_LEGACY_CALL = re.compile(r"\.(send[\w]*)\s*\(")
 _JOB_CTOR = re.compile(r"\b(JobPayload|JobResponse)\.([A-Za-z][A-Za-z0-9]*)\s*\(")
 # connector-slave dispatches AccountsDeclare / AccountsRestart with a plain
 # `if (request.payload is JobPayload.X)` guard rather than a `when` arm.
@@ -330,7 +330,7 @@ def _link_publishers(ext, methods, services, rk_by_const) -> None:
             for c in calls:
                 recv = c.receiver.split(".")[-1] if c.receiver else ""
                 typed = by_broker.get((field_types.get(recv), c.callee))
-                if re.fullmatch(r"send[A-Z][A-Za-z0-9]*", c.callee):
+                if c.callee.startswith("send"):
                     # Retain legacy discovery for DSL receivers with no declared type.
                     info = typed or methods.get(c.callee)
                     if not typed and recv and broker_fields and recv not in broker_fields:
