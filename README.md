@@ -17,6 +17,26 @@ this DTO", "what breaks if I change this routing key", or "which service handles
 variant". Those facts exist only in the *relationships between* repos, which is what this
 builds.
 
+[Watch the RabbitMQ walkthrough](https://www.chihebbencheikh.com/case-studies/graphify-rabbitmq-routing/) or [run the two-service example](examples/rabbitmq-routing/). The CLI reports a publisher, a binding, a handler, and the payload, with source locations.
+
+## Install
+
+```bash
+pip install graphify-cli    # then run `graphify` from anywhere inside your workspace
+```
+
+The distribution is `graphify-cli` because `graphify` was already claimed on PyPI; the
+command and the import package are both `graphify`.
+
+Python 3.10+ is the only requirement. From a source checkout, `./graphify <anything>`
+creates its own virtualenv and installs the package into it on first run — set
+`GRAPHIFY_PYTHON=python3.12` to pick a different interpreter.
+
+`skill/SKILL.md` is a Claude Code skill definition — drop it in `~/.claude/skills/graphify/`
+and set the path at the top so Claude reaches for the graph before grepping.
+
+## Commands
+
 ```bash
 graphify explain SendInvoiceWorkflowImpl   # ← start here: the full briefing
 graphify build                             # ~2s warm, writes graph.json + ../ARCHITECTURE_GRAPH.md
@@ -39,8 +59,6 @@ graphify stats                             # graph composition
 
 Add `--json` before any subcommand for machine-readable output:
 `graphify --json key orders.events.completed`.
-
-Try the [two-service RabbitMQ routing example](examples/rabbitmq-routing/) to trace a key from the publisher to its binding and handler. The [walkthrough](https://www.chihebbencheikh.com/case-studies/graphify-rabbitmq-routing/) explains the output.
 
 ## Checks
 
@@ -73,7 +91,7 @@ python -m pytest -q
 - Sealed wire unions and their `@SerialName` discriminators — the shape most cross-service
   payloads take.
 - The RabbitMQ topology: every routing key, who publishes it, who binds it, and the payload
-  type on each end — reconstructed from message-broker send methods, factory key lists, and
+  type on each end — reconstructed from message-broker publish calls, factory key lists, and
   `when (routingKey)` dispatch tables.
 - Cross-package contract edges, and the K8s CronJobs that publish over the RabbitMQ
   management API.
@@ -173,7 +191,7 @@ separately reports drift it merely observed. It exits non-zero on a failure, so 
 in CI:
 
 - parse health (>99% of Kotlin files must parse cleanly)
-- publish-site coverage — every `send*` call site in source must have become an edge.
+- publish-site coverage for recognized broker wrappers, including typed calls to wrappers named outside the `send*` convention.
   This is the regression guard that would have caught the top-level-route-function blind
   spot that once dropped 15 publishes.
 - no code edge may cross a repo boundary the build graph does not permit
@@ -186,6 +204,7 @@ different versions across repos, and routing keys with no publisher or no subscr
 
 - **Static only.** Reflection and runtime-built names are followed only where the pattern is
   recognised. A `ServiceLoader` SPI is; a dynamically assembled routing key is not.
+- **RabbitMQ coverage depends on source conventions.** A typed receiver can point to a broker wrapper of any name when the wrapper calls `publish` or `publishAt` with a known `RoutingKey` constant. Untyped calls use the `send<Name>` convention. The build records `broker_methods_without_static_key` in `meta.json`. The unresolved-reference count covers references the extractor attempted to resolve.
 - **Test sources are excluded** by default. Pass `--include-tests` to include them.
 - **Edges are never guessed.** If a type cannot be resolved, no edge is emitted — so recall is
   imperfect by design and precision is favoured. `graphify stats` reports the counts.
@@ -241,23 +260,8 @@ Builds are incremental: parsed files are cached and re-used, so a no-op rebuild 
 against ~6s cold. The cache is keyed on the parser source as well as on file content, so
 changing a parser invalidates it rather than replaying objects that predate a new field.
 
-## Install
 
-```bash
-pip install graphify-cli    # then run `graphify` from anywhere inside your workspace
-```
-
-The distribution is `graphify-cli` because `graphify` was already claimed on PyPI; the
-command and the import package are both `graphify`.
-
-Python 3.10+ is the only requirement. From a source checkout, `./graphify <anything>`
-creates its own virtualenv and installs the package into it on first run — set
-`GRAPHIFY_PYTHON=python3.12` to pick a different interpreter.
-
-`skill/SKILL.md` is a Claude Code skill definition — drop it in `~/.claude/skills/graphify/`
-and set the path at the top so Claude reaches for the graph before grepping.
-
-### Where it thinks the workspace is
+## Workspace discovery
 
 The root is **discovered**, not configured: the current directory and its parents are tried
 first, then the directory graphify itself lives in, stopping at the first one holding two or
