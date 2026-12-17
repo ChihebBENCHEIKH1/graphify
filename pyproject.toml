@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "graphify-cli"
-version = "0.1.0"
-description = "Ask your codebase structural questions instead of grepping for them: a dependency graph across every repo in a workspace."
+version = "0.1.1"
+description = "Trace RabbitMQ publishers, consumers, and payloads across Kotlin repositories."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -45,4 +45,4 @@ Issues = "https://github.com/ChihebBENCHEIKH1/graphify/issues"
 packages = ["src/graphify"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/graphify", "tests", "skill", "README.md", "LICENSE", "pyproject.toml"]
+include = ["src/graphify", "tests", "examples", "skill", "README.md", "LICENSE", "pyproject.toml"]

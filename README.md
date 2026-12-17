@@ -1,23 +1,37 @@
-# graphify
+# Graphify CLI for Kotlin and RabbitMQ
 
 [![CI](https://github.com/ChihebBENCHEIKH1/graphify/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ChihebBENCHEIKH1/graphify/actions/workflows/ci.yml)
 
-> Originally built for the ControlResell workspace, and open-sourced because that shape is
-> not unusual.
+Graphify builds a dependency graph from source and traces RabbitMQ events across
+Kotlin repositories. Given a routing key, it reports the publishing call, queue
+binding, consumer dispatch, and payload type with source locations.
 
-A dependency graph across every repo in a workspace, so that questions spanning several of
-them can be **asked** instead of answered by reading source trees into a context window.
+[PyPI package](https://pypi.org/project/graphify-cli/) ·
+[19-second demo](https://www.chihebbencheikh.com/case-studies/graphify-rabbitmq-routing/) ·
+[Example source](examples/rabbitmq-routing/) · [License](LICENSE)
 
-It targets the stack a Kotlin service mesh is usually made of — Ktor `@Resource` route
-trees, Koin bindings, Exposed tables, `kotlinx.serialization` wire DTOs and sealed payload
-unions, RabbitMQ topology — plus the TypeScript and Python that sit around it.
+## Trace a RabbitMQ event in two example services
 
-Once a system is split across repos, no single repo contains the answer to "who consumes
-this DTO", "what breaks if I change this routing key", or "which service handles this job
-variant". Those facts exist only in the *relationships between* repos, which is what this
-builds.
+This example requires Git, a shell, and Python 3.10 or newer. Graphify reads
+the Kotlin files directly. You can run it without a Kotlin build or a broker.
 
-[Watch the RabbitMQ walkthrough](https://www.chihebbencheikh.com/case-studies/graphify-rabbitmq-routing/) or [run the two-service example](examples/rabbitmq-routing/). The CLI reports a publisher, a binding, a handler, and the payload, with source locations.
+```sh
+git clone --depth 1 https://github.com/ChihebBENCHEIKH1/graphify.git
+cd graphify/examples/rabbitmq-routing
+python3 -m venv .venv
+.venv/bin/python -m pip install ../..
+export GRAPHIFY_ROOT="$PWD" GRAPHIFY_CACHE="$PWD/out"
+.venv/bin/graphify build --summary "$GRAPHIFY_CACHE/ARCHITECTURE_GRAPH.md"
+.venv/bin/graphify --json key orders.events.completed
+```
+
+The result lists the `OrderCompleted` payload, the publisher in
+[`OrdersUseCase.kt`](examples/rabbitmq-routing/orders/src/main/kotlin/demo/OrdersUseCase.kt#L7),
+and two pieces of evidence for the billing consumer. The
+[`BillingRabbitMQFactory.kt`](examples/rabbitmq-routing/billing/src/main/kotlin/demo/BillingRabbitMQFactory.kt#L8)
+binding registers the key, and
+[`BillingMessageHandler.kt`](examples/rabbitmq-routing/billing/src/main/kotlin/demo/BillingMessageHandler.kt#L9)
+dispatches it. The JSON includes `publishers`, `subscribers`, and `payloads`.
 
 ## Install
 
@@ -27,10 +41,14 @@ pip install graphify-cli    # then run `graphify` from anywhere inside your work
 
 The distribution is `graphify-cli` because `graphify` was already claimed on PyPI; the
 command and the import package are both `graphify`.
+To install a specific GitHub release, use its wheel from [GitHub Releases](https://github.com/ChihebBENCHEIKH1/graphify/releases).
 
-Python 3.10+ is the only requirement. From a source checkout, `./graphify <anything>`
+From a source checkout, `./graphify <anything>`
 creates its own virtualenv and installs the package into it on first run — set
 `GRAPHIFY_PYTHON=python3.12` to pick a different interpreter.
+
+Graphify also indexes Ktor routes, Koin bindings, Exposed tables, and Kotlin
+serialization contracts. It was originally built for ControlResell.
 
 `skill/SKILL.md` is a Claude Code skill definition — drop it in `~/.claude/skills/graphify/`
 and set the path at the top so Claude reaches for the graph before grepping.

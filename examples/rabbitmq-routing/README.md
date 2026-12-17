@@ -10,7 +10,7 @@ From the Graphify checkout:
 ```sh
 cd examples/rabbitmq-routing
 python3 -m venv .venv
-.venv/bin/python -m pip install graphify-cli==0.1.0
+.venv/bin/python -m pip install ../..
 
 export GRAPHIFY_ROOT="$PWD"
 export GRAPHIFY_CACHE="$PWD/out"
